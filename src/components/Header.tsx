@@ -6,13 +6,15 @@ interface HeaderProps {
   streak: number;
   pulse: boolean;
   onHome: () => void;
+  /** Changes when the <polli-connect> element must be remounted with fresh state. */
+  connectKey: number;
 }
 
 /**
  * The page header. It holds the one and only <polli-connect> element, so the
  * Connect button stays mounted on every view.
  */
-export function Header({ dateKey, streak, pulse, onHome }: HeaderProps) {
+export function Header({ dateKey, streak, pulse, onHome, connectKey }: HeaderProps) {
   return (
     <header className="site-header">
       <a
@@ -45,7 +47,7 @@ export function Header({ dateKey, streak, pulse, onHome }: HeaderProps) {
           </span>
         ) : null}
         <div className={`connect-slot ${pulse ? 'is-pulsing' : ''}`} id="connect-slot">
-          <polli-connect budget="5" expiry="7" models="text"></polli-connect>
+          <polli-connect key={connectKey} budget="5" expiry="7" models="text"></polli-connect>
         </div>
       </div>
     </header>

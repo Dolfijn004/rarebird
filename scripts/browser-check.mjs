@@ -12,6 +12,10 @@
  * the request shape (URL, bearer header, model, messages) against the docs.
  *
  * Usage: npm run build && npm run check:browser
+ *
+ * Flow [9] checks the back-forward cache case. It needs the full Chromium build
+ * (not only the headless shell) with its system libraries:
+ *   npx playwright install chromium && npx playwright install-deps chromium
  */
 
 import http from 'node:http';
@@ -483,6 +487,108 @@ async function main() {
     await page3.screenshot({ path: path.join(OUT, 'mobile-result.png'), fullPage: true });
     await context3.close();
     await context.close();
+
+    // ── Flow 4: cancel sign-in and come back (back/forward cache) ──────────
+    console.log('\n[9] Leave for sign-in, press Back, try again');
+    // Playwright turns the back-forward cache off by default. Turn it back on
+    // with the full Chromium build, so this flow matches a real browser that
+    // presses Back on the Pollinations sign-in page.
+    const bfcacheBrowser = await chromium
+      .launch({ channel: 'chromium', ignoreDefaultArgs: ['--disable-back-forward-cache'] })
+      .catch((error) => {
+        console.error(
+          '\nFlow [9] needs the full Chromium build with its system libraries. Run: npx playwright install chromium && npx playwright install-deps chromium',
+        );
+        throw error;
+      });
+    try {
+      const authorizeUrls = [];
+      const fakeAuthorize = async (route) => {
+        authorizeUrls.push(route.request().url());
+        return route.fulfill({
+          status: 200,
+          contentType: 'text/html; charset=utf-8',
+          body: '<!doctype html><title>Authorize</title><h1>Authorize Rarebird</h1><p>Choose an account, or go back to Rarebird.</p>',
+        });
+      };
+
+      const context4 = await bfcacheBrowser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+      await installPollinationsMock(context4);
+      await context4.route('https://enter.pollinations.ai/**', fakeAuthorize);
+      const page4 = await context4.newPage();
+      await page4.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await page4.waitForSelector('polli-connect button', { timeout: 15000 });
+      await page4.evaluate(() => {
+        window.__bfcacheRestore = false;
+        addEventListener('pageshow', (event) => {
+          if (event.persisted) window.__bfcacheRestore = true;
+        });
+      });
+      await page4.locator('polli-connect button').click();
+      const started = await page4.waitForURL('**enter.pollinations.ai/**', { timeout: 8000 }).then(() => true).catch(() => false);
+      const firstAuthorize = authorizeUrls[0] ? new URL(authorizeUrls[0]) : null;
+      check(
+        'first click on Pollinations Connect starts sign-in',
+        started && authorizeUrls.length === 1 && firstAuthorize?.pathname === '/authorize' && firstAuthorize?.searchParams.get('response_type') === 'code' && Boolean(firstAuthorize?.searchParams.get('redirect_uri')),
+      );
+
+      // Press Back: the browser restores Rarebird from the back-forward cache.
+      await page4.evaluate(() => history.back());
+      await page4.waitForFunction(() => location.pathname.startsWith('/rarebird/'), null, { timeout: 8000 });
+      check('browser restored the page from the back-forward cache', await page4.evaluate(() => window.__bfcacheRestore === true));
+      await page4.waitForSelector('polli-connect button', { timeout: 8000 });
+      const noteAfterBack = await page4.locator('.connect-status').innerText().catch(() => '');
+      check('a status message explains that sign-in was not finished', noteAfterBack.includes('try again'), noteAfterBack);
+      await page4.screenshot({ path: path.join(OUT, 'after-back.png') });
+      await page4.locator('polli-connect button').click();
+      const retried = await page4.waitForURL('**enter.pollinations.ai/**', { timeout: 6000 }).then(() => true).catch(() => false);
+      check('after Back the Connect button starts a new sign-in', retried && authorizeUrls.length === 2);
+      check(
+        'the new attempt uses a fresh OAuth state',
+        retried && new URL(authorizeUrls[1]).searchParams.get('state') !== firstAuthorize?.searchParams.get('state'),
+      );
+      await context4.close();
+
+      // Cancel on the sign-in page: the browser returns with ?error=access_denied.
+      const context5 = await bfcacheBrowser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+      await installPollinationsMock(context5);
+      const page5 = await context5.newPage();
+      await page5.goto(`${baseUrl}?error=access_denied&state=cancelled-by-user`, { waitUntil: 'domcontentloaded' });
+      await page5.waitForSelector('polli-connect button', { timeout: 15000 });
+      await context5.route('https://enter.pollinations.ai/**', fakeAuthorize);
+      const noteAfterCancel = await page5.locator('.connect-status').innerText().catch(() => '');
+      check(
+        'a cancelled sign-in that returns to the app shows a cancelled message',
+        noteAfterCancel.includes('cancelled') && noteAfterCancel.includes('try again'),
+        noteAfterCancel,
+      );
+      await connectMock(page5);
+      await page5.waitForFunction(() => document.querySelector('.hero-actions .btn-primary')?.textContent?.includes("Play today's Rarebird"), null, { timeout: 5000 });
+      check('the status message disappears once connected', (await page5.locator('.connect-status').count()) === 0);
+
+      // Coming Back from an unrelated page must not claim that sign-in failed.
+      const page6 = await context5.newPage();
+      await page6.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      await page6.waitForSelector('polli-connect button', { timeout: 15000 });
+      await page6.evaluate(() => {
+        window.__bfcacheRestore = false;
+        addEventListener('pageshow', (event) => {
+          if (event.persisted) window.__bfcacheRestore = true;
+        });
+      });
+      await page6.goto('https://enter.pollinations.ai/some-other-page', { waitUntil: 'domcontentloaded' });
+      await page6.evaluate(() => history.back());
+      await page6.waitForFunction(() => location.pathname.startsWith('/rarebird/'), null, { timeout: 8000 });
+      const page6Restored = await page6.evaluate(() => window.__bfcacheRestore === true);
+      check(
+        'coming Back without clicking Connect shows no sign-in message',
+        page6Restored && (await page6.locator('.connect-status').count()) === 0,
+        `restored: ${page6Restored}`,
+      );
+      await context5.close();
+    } finally {
+      await bfcacheBrowser.close();
+    }
   } finally {
     await browser.close();
     server.close();

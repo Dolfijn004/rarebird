@@ -40,6 +40,7 @@ This design was chosen because a browser-only game cannot count real live answer
 
 - **Sign-in and billing:** the page uses the drop-in [`<polli-connect>`](https://github.com/pollinations/pollinations/blob/main/BRING_YOUR_OWN_POLLEN.md) element from `@pollinations/ui` (pinned CDN version `0.1.0-alpha.20`). There is no App Key and no API key in the repository. After the user connects, the app reads `connect.apiKey` (the user's own short-lived `sk_…` key) and sends it as `Authorization: Bearer <key>`.
 - **Who pays:** the player. Every request is billed to the player's own Pollinations balance or quest credit. The app shows the estimated cost of the finished puzzle using the token usage returned by the API and the live model prices.
+- **Cancel or leave sign-in:** if sign-in is cancelled, or if the player presses Back from the Pollinations sign-in page, a short status line says sign-in was not finished. The connect element is then mounted again with fresh state, so the Connect button starts a new attempt without a page reload. (The widget keeps an "authorization started" flag in memory; a page restored from the browser's back-forward cache would otherwise keep that flag set.)
 - **Key handling:** the key is kept by `<polli-connect>` in `sessionStorage` (it lasts until the tab closes). Rarebird never writes it to `localStorage`, a URL, a log, or a server. The only destination for requests is `https://gen.pollinations.ai`.
 - **Text endpoint:** `POST https://gen.pollinations.ai/v1/chat/completions` with an OpenAI-compatible body:
 

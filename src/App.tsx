@@ -25,6 +25,7 @@ import {
 } from './lib/history';
 import { formatCountdown, msUntilNextUtcMidnight, utcDateKey } from './lib/date';
 import { pickDailyQuestions } from './lib/questions';
+import { CONNECT_RETURNED_NOTE, authReturnNote } from './lib/connect';
 
 type View = 'home' | 'play' | 'result';
 
@@ -58,6 +59,10 @@ export default function App() {
 
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [pulse, setPulse] = useState(false);
+  // Remount counter for <polli-connect>. A new value gives the widget fresh state.
+  const [connectMount, setConnectMount] = useState(0);
+  // Short status shown when sign-in was cancelled or left unfinished.
+  const [connectNote, setConnectNote] = useState<string | null>(() => authReturnNote(window.location.search));
 
   const [models, setModels] = useState<TextModel[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
@@ -81,6 +86,7 @@ export default function App() {
 
   // Read the user's key from the drop-in <polli-connect> element.
   // The element keeps the key in sessionStorage and exposes it as `apiKey`.
+  // Re-runs when the element is remounted (see the pageshow effect below).
   useEffect(() => {
     let disposed = false;
     let removeListener: (() => void) | null = null;
@@ -90,7 +96,11 @@ export default function App() {
       if (disposed) return true;
       const el = document.querySelector('polli-connect') as PolliConnectElement | null;
       if (!el) return false;
-      const sync = () => setApiKey(el.apiKey ?? null);
+      const sync = () => {
+        const next = el.apiKey ?? null;
+        setApiKey(next);
+        if (next) setConnectNote(null);
+      };
       el.addEventListener('change', sync);
       removeListener = () => el.removeEventListener('change', sync);
       sync();
@@ -122,6 +132,36 @@ export default function App() {
       disposed = true;
       window.clearInterval(interval);
       removeListener?.();
+    };
+  }, [connectMount]);
+
+  // The widget remembers that an authorization redirect has started, and clears
+  // that flag only when starting fails. If the player goes to the Pollinations
+  // sign-in page and presses Back, the browser can restore this page from the
+  // back-forward cache. The flag is then still set and the Connect button does
+  // nothing. Remounting the element restores a working button without a reload.
+  // The key is always stored in sessionStorage by the widget, so a remount keeps
+  // a connected player connected.
+  const signInStartedRef = useRef(false);
+  useEffect(() => {
+    const onConnectClick = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (target && typeof target.closest === 'function' && target.closest('.connect-slot')) signInStartedRef.current = true;
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      const el = document.querySelector('polli-connect') as PolliConnectElement | null;
+      const wasConnected = Boolean(el?.apiKey);
+      setConnectMount((count) => count + 1);
+      // Only mention sign-in when the player really clicked Connect before leaving.
+      if (!wasConnected && signInStartedRef.current) setConnectNote(CONNECT_RETURNED_NOTE);
+      signInStartedRef.current = false;
+    };
+    document.addEventListener('click', onConnectClick, true);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      document.removeEventListener('click', onConnectClick, true);
+      window.removeEventListener('pageshow', onPageShow);
     };
   }, []);
 
@@ -213,7 +253,14 @@ export default function App() {
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <Header dateKey={dateKey} streak={streak} pulse={pulse} onHome={goHome} />
+      <Header dateKey={dateKey} streak={streak} pulse={pulse} onHome={goHome} connectKey={connectMount} />
+      {connectNote ? (
+        <div className="connect-status-row">
+          <p className="connect-status" role="status">
+            {connectNote}
+          </p>
+        </div>
+      ) : null}
 
       <div className="shell">
         {view === 'home' ? (
