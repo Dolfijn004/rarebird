@@ -137,6 +137,7 @@ export function Game({
           messages: buildCrowdMessages(batch),
           temperature: 1,
           maxTokens: 1400,
+          reasoningEffort: 'none',
           seed: seedFromString(`rarebird:crowd:${current.dateKey}:${batchKey}:${current.model}`),
           signal: controller.signal,
         });
@@ -234,6 +235,7 @@ export function Game({
           messages: buildJudgeMessages(current.questions[pos], text, crowdRef.current[pos]),
           temperature: 0,
           maxTokens: 1100,
+          reasoningEffort: 'none',
           seed: seedFromString(`rarebird:judge:${current.dateKey}:${pos}:${current.model}`),
           signal: controller.signal,
         });

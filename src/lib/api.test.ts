@@ -36,6 +36,7 @@ describe('chatCompletion', () => {
       ],
       temperature: 0,
       maxTokens: 900,
+      reasoningEffort: 'none',
       seed: 42,
       fetchImpl: fetchImpl as unknown as typeof fetch,
     });
@@ -57,6 +58,7 @@ describe('chatCompletion', () => {
       ],
       temperature: 0,
       max_tokens: 900,
+      reasoning_effort: 'none',
       seed: 42,
     });
     expect(result.content).toBe('{"ok":true}');
@@ -138,6 +140,103 @@ describe('chatCompletion', () => {
     ).rejects.toBeInstanceOf(PollinationsError);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
+
+  it('retries a length-truncated reply with a doubled max_tokens and a different body', async () => {
+    const truncated = {
+      choices: [{ message: { role: 'assistant', content: '{"partial":' }, finish_reason: 'length' }],
+      usage: { prompt_tokens: 100, completion_tokens: 900 },
+    };
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(truncated))
+      .mockResolvedValueOnce(jsonResponse(okBody));
+    const result = await chatCompletion({
+      apiKey: 'sk_x',
+      model: 'm',
+      messages: [{ role: 'user', content: 'x' }],
+      maxTokens: 900,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(result.content).toBe('{"ok":true}');
+    const bodies = (fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>).map(([, init]) => String(init.body));
+    expect(JSON.parse(bodies[0]).max_tokens).toBe(900);
+    expect(JSON.parse(bodies[1]).max_tokens).toBe(1800);
+    expect(bodies[0]).not.toBe(bodies[1]);
+  });
+
+  it('reports a truncated error when both replies hit the token limit', async () => {
+    const truncated = { choices: [{ message: { content: '{"partial":' }, finish_reason: 'length' }] };
+    const fetchImpl = vi.fn(async () => jsonResponse(truncated));
+    await expect(
+      chatCompletion({
+        apiKey: 'sk_x',
+        model: 'm',
+        messages: [{ role: 'user', content: 'x' }],
+        maxTokens: 4000,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ kind: 'truncated' });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const bodies = (fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>).map(([, init]) => JSON.parse(String(init.body)));
+    expect(bodies[1].max_tokens).toBe(8000);
+  });
+
+  it('maps HTTP 400 output_token_limit_exceeded to a retryable truncated error', async () => {
+    const body = JSON.stringify({ success: false, error: { message: 'output_token_limit_exceeded', code: 'BAD_REQUEST' } });
+    const fetchImpl = vi.fn(async () => new Response(body, { status: 400 }));
+    await expect(
+      chatCompletion({
+        apiKey: 'sk_x',
+        model: 'm',
+        messages: [{ role: 'user', content: 'x' }],
+        maxTokens: 700,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ kind: 'truncated', status: 400 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const bodies = (fetchImpl.mock.calls as unknown as Array<[string, RequestInit]>).map(([, init]) => JSON.parse(String(init.body)));
+    expect(bodies[1].max_tokens).toBe(1400);
+  });
+
+  it('times out a stalled request and reports a retryable timeout error', async () => {
+    const fetchImpl = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation timed out', 'TimeoutError')));
+        }),
+    );
+    await expect(
+      chatCompletion({
+        apiKey: 'sk_x',
+        model: 'm',
+        messages: [{ role: 'user', content: 'x' }],
+        timeoutMs: 15,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).rejects.toMatchObject({ kind: 'timeout', retryable: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a caller cancellation as aborted, not as a timeout', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        }),
+    );
+    const pending = chatCompletion({
+      apiKey: 'sk_x',
+      model: 'm',
+      messages: [{ role: 'user', content: 'x' }],
+      signal: controller.signal,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ kind: 'aborted' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('models and cost', () => {
@@ -201,6 +300,8 @@ describe('models and cost', () => {
   it('describes errors with an action', () => {
     expect(describeError(new PollinationsError('auth', 'x')).action).toBe('reconnect');
     expect(describeError(new PollinationsError('rate', 'x')).action).toBe('retry');
+    expect(describeError(new PollinationsError('truncated', 'x')).action).toBe('retry');
+    expect(describeError(new PollinationsError('timeout', 'x')).action).toBe('retry');
     expect(describeError(new Error('weird')).action).toBe('retry');
   });
 });

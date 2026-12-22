@@ -63,7 +63,9 @@ export function Home({
   const selectedModel = models.find((m) => m.name === model);
   const selectOptions = options.some((m) => m.name === model)
     ? options
-    : [{ name: model, title: model, paidOnly: false, promptPrice: null, completionPrice: null, contextLength: null }, ...options];
+    : selectedModel
+      ? [selectedModel, ...options]
+      : [{ name: model, title: model, paidOnly: false, promptPrice: null, completionPrice: null, contextLength: null }, ...options];
   const cost = typicalPuzzleCost(selectedModel);
   const playedCount = Object.keys(recent).length > 0 ? recent.filter((d) => d.result).length : 0;
 
@@ -326,7 +328,12 @@ export function Home({
             <input
               type="checkbox"
               checked={includePaid}
-              onChange={(event) => onIncludePaidChange(event.target.checked)}
+              onChange={(event) => {
+                const next = event.target.checked;
+                onIncludePaidChange(next);
+                // Never leave a paid-only model selected while paid-only models are hidden.
+                if (!next && selectedModel?.paidOnly) onModelChange(DEFAULT_MODEL);
+              }}
             />
             <span>Show paid-only models (optional extra — quest credit cannot pay for them)</span>
           </label>

@@ -49,18 +49,19 @@ This design was chosen because a browser-only game cannot count real live answer
     "messages": [{ "role": "system", "content": "…" }, { "role": "user", "content": "…" }],
     "temperature": 1,
     "max_tokens": 1400,
+    "reasoning_effort": "none",
     "seed": 123456
   }
   ```
 
-  This matches the [Pollinations API reference](https://gen.pollinations.ai/docs) (`/v1/chat/completions`, bearer auth, `model`, `messages`, `temperature`, `max_tokens`, `seed`). The response is read as `choices[0].message.content` plus `usage.prompt_tokens` and `usage.completion_tokens`.
+  This matches the [Pollinations API reference](https://gen.pollinations.ai/docs) (`/v1/chat/completions`, bearer auth, `model`, `messages`, `temperature`, `max_tokens`, `reasoning_effort`, `seed`). `reasoning_effort: "none"` keeps reasoning models from spending the token budget on thinking for these short JSON tasks; Pollinations drops or lowers it for models that need reasoning. The response is read as `choices[0].message.content` plus `usage.prompt_tokens` and `usage.completion_tokens`. A reply with `finish_reason: "length"` or HTTP 400 `output_token_limit_exceeded` counts as cut short.
 - **Models:** the default is `openai/gpt-5.4-nano`. It has `paid_only: false` in [`/text/models`](https://gen.pollinations.ai/text/models), so quest credit can pay for it. The model picker loads the live `/text/models` list and shows only non-paid (`paid_only !== true`) chat models by default. A checkbox can reveal **paid-only models as an optional extra**, clearly marked, because quest credit cannot pay for them.
 - **Batching and cost:** a full puzzle makes **6 small requests**, not one per tiny step:
   1. one crowd call for question 1,
   2. one crowd call for questions 2–4 together,
   3. four judge calls, one per answer.
 
-  With the default model a puzzle typically costs well under one US cent (the result screen shows the measured estimate). Crowd calls retry once on rate limits, server errors, network slips, and empty replies. A failed crowd call can be retried from the play screen.
+  With the default model a puzzle typically costs well under one US cent (the result screen shows the measured estimate). Each call has a 40-second timeout. Calls retry once on rate limits, server errors, network slips, timeouts, and empty replies. A reply cut short by the token budget is retried with double the `max_tokens` (and a new body, so a shared cache cannot replay the truncated one). A failed crowd call can be retried from the play screen.
 - **Error handling:** 401 asks you to reconnect, 402 explains the low balance, 403/404 suggest another model, 429/5xx retry and then show a retry button, and unreadable model replies become a friendly "try again" message.
 
 ## Accessibility and UX

@@ -304,7 +304,16 @@ async function main() {
     await page.locator('.check input[type="checkbox"]').check();
     const paidShown = await page.locator('#model-select option').allInnerTexts();
     check('paid-only model appears as an optional extra', paidShown.some((t) => t.includes('paid-only')), `${paidShown.length} options`);
+    await page.locator('#model-select').selectOption('anthropic/premium-model');
+    check('paid-only model can be selected while the extra is shown', (await page.locator('#model-select').inputValue()) === 'anthropic/premium-model');
     await page.locator('.check input[type="checkbox"]').uncheck();
+    const afterHide = await page.locator('#model-select option').allInnerTexts();
+    const valueAfterHide = await page.locator('#model-select').inputValue();
+    check(
+      'hiding paid-only models resets a paid-only pick to the default',
+      valueAfterHide === MODEL && afterHide.length === 1 && afterHide[0].includes('quest credit OK') && !afterHide[0].includes('paid-only'),
+      `${valueAfterHide} | ${afterHide.join(' | ')}`,
+    );
 
     const connectUpgraded = await page
       .waitForFunction(() => Boolean(customElements.get('polli-connect')) && Boolean(document.querySelector('polli-connect button')), null, { timeout: 15000 })
@@ -368,6 +377,10 @@ async function main() {
     check('requests went only to the documented chat endpoint', log.chatRequests.every((r) => r.url === 'https://gen.pollinations.ai/v1/chat/completions'));
     check('every request carries the connect.apiKey bearer token', log.chatRequests.every((r) => r.headers.authorization === `Bearer ${MOCK_KEY}`));
     check('every request uses the chosen non-paid model', log.chatRequests.every((r) => r.body.model === MODEL), MODEL);
+    check(
+      'every request sends reasoning_effort none and a max_tokens budget',
+      log.chatRequests.every((r) => r.body.reasoning_effort === 'none' && typeof r.body.max_tokens === 'number'),
+    );
     check('crowd is batched into two calls (1 question + 3 questions)', crowdCalls.length === 2, `crowd calls: ${crowdCalls.length}`);
     const batchSizes = crowdCalls.map((r) => (r.body.messages[1].content.match(/^Question \d+:/gm) || []).length).sort();
     check('batch sizes are [1, 3]', JSON.stringify(batchSizes) === '[1,3]', JSON.stringify(batchSizes));
