@@ -24,7 +24,7 @@ import {
   type UsageTotals,
 } from './lib/history';
 import { formatCountdown, msUntilNextUtcMidnight, utcDateKey } from './lib/date';
-import { pickDailyQuestions } from './lib/questions';
+import { QUESTIONS_PER_DAY, pickDailyQuestions } from './lib/questions';
 import { CONNECT_RETURNED_NOTE, authReturnNote } from './lib/connect';
 
 type View = 'home' | 'play' | 'result';
@@ -219,7 +219,12 @@ export default function App() {
 
   const handleProgress = useCallback(
     (progress: Progress) => {
-      updateStore((prev) => ({ ...prev, progress }));
+      updateStore((prev) => {
+        if (progress.records.length < QUESTIONS_PER_DAY) return { ...prev, progress };
+        // The last answer finishes the day: save it now, so a reload before "next" keeps it.
+        const result = buildDayResult(progress.date, progress.records, progress.model, Date.now(), progress.usage);
+        return { ...prev, history: { ...prev.history, [result.date]: result }, progress };
+      });
     },
     [updateStore],
   );
