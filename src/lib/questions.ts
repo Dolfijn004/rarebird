@@ -135,7 +135,7 @@ export const QUESTION_BANK: readonly Question[] = [
   { id: 'g05', category: 'Sport & Games', text: 'Name a sport played on ice.', rule: 'Must be a real sport played on ice.' },
   { id: 'g06', category: 'Sport & Games', text: 'Name a position in football (soccer).', rule: 'Must be a recognised player position in association football (for example goalkeeper, defender, striker, winger).' },
   { id: 'g07', category: 'Sport & Games', text: 'Name a sport you play with a racket.', rule: 'Must be a real sport played with a racket. Bat-and-ball games such as cricket do not count.' },
-  { id: 'g08', category: 'Sport & Games', text: 'Name a team sport that uses a net.', rule: 'Must be a real team sport in which players score through or into a net.' },
+  { id: 'g08', category: 'Sport & Games', text: 'Name a team sport that uses a net.', rule: 'Must be a real team sport in which a net is part of play: players send a ball over the net to the other side (for example volleyball, badminton, tennis doubles, sepak takraw) or score through or into a net (for example basketball, ice hockey, water polo, lacrosse).' },
   { id: 'g09', category: 'Sport & Games', text: 'Name a game you play in the water.', rule: 'Must be a real game or sport played in a swimming pool, lake, or sea.' },
   { id: 'g10', category: 'Sport & Games', text: 'Name something you can win in a competition.', rule: 'Must be a real prize, award, or result you can win (for example medal, trophy, gold, title, cup).' },
   { id: 'g11', category: 'Sport & Games', text: 'Name a sport with a horse.', rule: 'Must be a real sport or competition that involves horses.' },
